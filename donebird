@@ -1,0 +1,132 @@
+#!/usr/bin/ruby
+# frozen_string_literal: true
+
+require 'digest'
+require 'fileutils'
+require 'json'
+require 'tempfile'
+
+STATE = ENV.fetch('DONEBIRD_STATE_DIR') do
+  File.join(Dir.home, 'Library', 'Application Support', 'Donebird')
+end
+MUTE = File.join(STATE, 'muted')
+QUIET = File.join(STATE, 'quiet-hours')
+HOUR = /\A(?:[01]\d|2[0-3]):[0-5]\d\z/
+RETENTION = 86_400
+
+def quiet_hours
+  File.read(QUIET).split
+rescue Errno::ENOENT
+  []
+end
+
+def quiet_now?(now)
+  start_time, end_time = quiet_hours
+  return false unless start_time && end_time
+
+  current = now.strftime('%H:%M')
+  if start_time < end_time
+    start_time <= current && current < end_time
+  else
+    start_time <= current || current < end_time
+  end
+end
+
+def turn_key(raw)
+  event = JSON.parse(raw)
+  return unless event.is_a?(Hash) && event['type'] == 'agent-turn-complete'
+
+  ids = event.values_at('thread-id', 'turn-id')
+  return unless ids.all? { |id| id.is_a?(String) && !id.empty? }
+
+  Digest::SHA256.hexdigest(JSON.generate(ids))
+rescue JSON::ParserError
+  nil
+end
+
+def announce(key)
+  File.open(File.join(STATE, 'lock'), 'a') do |lock|
+    lock.flock(File::LOCK_EX)
+    now = Time.now
+    Dir.glob('*.turn', base: STATE).each do |name|
+      record = File.join(STATE, name)
+      File.unlink(record) if File.mtime(record) < now - RETENTION
+    end
+
+    record = File.join(STATE, "#{key}.turn")
+    return if File.exist?(record)
+
+    # Claim before speaking so a restart cannot replay an in-progress cue.
+    File.write(record, '')
+    if File.exist?(MUTE)
+      File.write(record, "muted\n")
+    elsif quiet_now?(now)
+      File.write(record, "quiet\n")
+    elsif system('/usr/bin/say', 'Codex turn complete.')
+      File.write(record, "spoken\n")
+    else
+      File.unlink(record)
+      abort 'Donebird: macOS speech failed.'
+    end
+  end
+end
+
+def set_quiet_hours(args)
+  if args == ['off']
+    FileUtils.rm_f(QUIET)
+    return
+  end
+
+  unless args.size == 2 && args.all? { |time| HOUR.match?(time) } && args.uniq.size == 2
+    abort 'Usage: donebird quiet HH:MM HH:MM | donebird quiet off'
+  end
+
+  Tempfile.create('quiet-', STATE) do |file|
+    file.puts(args.join(' '))
+    file.close
+    File.rename(file.path, QUIET)
+  end
+end
+
+def prepare_state
+  FileUtils.mkdir_p(STATE)
+end
+
+def run(command, args)
+  File.umask(0o077)
+  case command
+  when 'notify'
+    raw = args.pop
+    abort 'Usage: donebird notify [existing notifier and arguments] JSON' unless raw
+
+    # Codex appends its payload as one argument. Preserve the original handler's argv.
+    if !args.empty? && !system(*args, raw)
+      warn 'Donebird: existing Codex notifier failed.'
+    end
+    key = turn_key(raw)
+    if key
+      prepare_state
+      announce(key)
+    end
+  when 'mute'
+    prepare_state
+    FileUtils.touch(MUTE)
+  when 'unmute'
+    FileUtils.rm_f(MUTE)
+  when 'quiet'
+    prepare_state
+    set_quiet_hours(args)
+  when 'status'
+    puts(File.exist?(MUTE) ? 'Muted' : 'Unmuted')
+    hours = quiet_hours
+    puts "Quiet hours (local): #{hours.empty? ? 'off' : hours.join('–')}"
+  else
+    abort 'Usage: donebird mute | unmute | quiet | status | notify'
+  end
+end
+
+begin
+  run(ARGV.shift, ARGV)
+rescue SystemCallError, IOError => error
+  abort "Donebird: local operation failed (#{error.class})."
+end
