@@ -1,0 +1,127 @@
+#!/usr/bin/ruby
+# frozen_string_literal: true
+
+require 'json'
+require 'open3'
+require 'optparse'
+require 'tempfile'
+require 'tmpdir'
+
+# One emulator process owns one newly created session.
+class CodexConversation
+  def initialize(workspace)
+    @workspace = workspace
+  end
+
+  def reply(transcript)
+    command = [
+      'codex', '--sandbox', 'read-only', '--ask-for-approval', 'never',
+      'exec', '--ignore-user-config', '--skip-git-repo-check', '--json',
+      '--disable', 'shell_tool', '--disable', 'plugins', '--disable', 'hooks',
+      '-c', 'web_search="disabled"'
+    ]
+    command.concat(['resume', @thread_id]) if @thread_id
+    prompt = "Reply in plain text in one or two short sentences, suitable for speech.\n\n#{transcript}"
+    stdout, stderr, result = Open3.capture3(*command, '-', stdin_data: prompt, chdir: @workspace)
+    raise "Codex exited with status #{result.exitstatus || 'unknown'}. #{stderr.lines.last.to_s.strip}" unless result.success?
+
+    events = stdout.each_line.map { |line| JSON.parse(line) }
+    thread = events.find { |event| event['type'] == 'thread.started' }
+    thread_id = thread && thread['thread_id']
+    completed = events.any? { |event| event['type'] == 'turn.completed' }
+    reply = events.reverse_each.find do |event|
+      event['type'] == 'item.completed' && event.dig('item', 'type') == 'agent_message'
+    end
+    answer = reply&.dig('item', 'text').to_s.strip
+
+    unless thread_id && (!@thread_id || @thread_id == thread_id) && completed && !answer.empty?
+      raise 'Codex did not report a completed reply on the expected session.'
+    end
+
+    @thread_id = thread_id
+    answer
+  rescue JSON::ParserError
+    raise 'Codex returned invalid JSON events.'
+  end
+end
+
+def audio_reply(directory, number, reply)
+  path = File.join(directory, "reply-#{number}.aiff")
+  spoken = reply.delete('[]')[0, 600]
+  return if spoken.strip.empty?
+
+  Tempfile.create('transcript-', directory) do |input|
+    input.write(spoken)
+    input.flush
+    _, _, status = Open3.capture3('/usr/bin/say', '-o', path, '-f', input.path)
+    unless status.success? && File.size?(path)
+      File.unlink(path) if File.exist?(path)
+      raise 'macOS speech could not render this reply.'
+    end
+  end
+
+  puts "Audio: #{path}"
+end
+
+def reply_to(transcript, conversation)
+  if transcript.casecmp?('check Donebird')
+    _, _, result = Open3.capture3('/usr/bin/ruby', '-c', File.join(__dir__, 'donebird'))
+    return result.success? ? 'Donebird syntax check passed.' : 'Donebird syntax check failed.'
+  end
+
+  conversation ? conversation.reply(transcript) : "I heard: #{transcript}"
+end
+
+def run_loop(conversation, audio_directory)
+  number = 0
+  loop do
+    $stdout.print('Press Enter to talk, or type :quit > ')
+    button = $stdin.gets
+    break unless button && button.strip != ':quit'
+    next unless button.strip.empty?
+
+    $stdout.print('Transcript > ')
+    input = $stdin.gets
+    break unless input
+
+    transcript = input.strip
+    next if transcript.empty?
+
+    begin
+      reply = reply_to(transcript, conversation)
+      clean = reply.gsub(/[[:cntrl:]]/, ' ').strip
+      puts "Reply: #{clean}"
+      number += 1
+      audio_reply(audio_directory, number, clean) if audio_directory
+    rescue SystemCallError, RuntimeError => error
+      warn "Donebird: #{error.message.gsub(/[[:cntrl:]]/, ' ')}"
+    end
+  end
+end
+
+options = {}
+parser = OptionParser.new do |flags|
+  flags.banner = 'Usage: donebird-voice [--codex] [--audio]'
+  flags.on('--codex', 'Talk to a new Codex session. Default: local transcript echo.') { options[:codex] = true }
+  flags.on('--audio', 'Render each reply to an AIFF file on this Mac.') { options[:audio] = true }
+end
+
+begin
+  parser.parse!
+  abort parser.to_s unless ARGV.empty?
+  $stdout.sync = true
+
+  audio_directory = Dir.mktmpdir('donebird-audio-') if options[:audio]
+  puts(options[:codex] ? 'Codex conversation' : 'Offline Echo Dot simulator')
+  if options[:codex]
+    Dir.mktmpdir('donebird-workspace-') do |workspace|
+      run_loop(CodexConversation.new(workspace), audio_directory)
+    end
+  else
+    run_loop(nil, audio_directory)
+  end
+rescue OptionParser::ParseError => error
+  abort "Donebird: #{error.message}"
+rescue Interrupt
+  puts
+end
