@@ -2,6 +2,8 @@
 
 **A little bird tells you when Codex is done.**
 
+Our goal is to use [echo-dot-assist](https://github.com/Gamer92000/echo-dot-assist) to turn an Echo Dot into a voice interface for Claude Code and Codex on your Mac mini, so you can give instructions, check progress, and hear when work is done.
+
 Donebird is a macOS experiment in talking to coding agents from across the room. It can announce completed Codex CLI turns and simulate a two-way voice conversation before an Echo Dot is connected. Both features use the Ruby runtime shipped with macOS, and audio uses the built-in `say` command.
 
 ## Try the Echo Dot emulator
