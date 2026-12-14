@@ -1,0 +1,194 @@
+#!/usr/bin/ruby
+# frozen_string_literal: true
+
+require 'optparse'
+require 'digest'
+require 'securerandom'
+require 'tmpdir'
+require 'webrick'
+require_relative 'lib/donebird_conversation'
+
+class AssistEndpoint
+  MAX_BYTES = 8_192
+
+  def initialize(token, conversation, agent)
+    @authorization = Digest::SHA256.digest("Bearer #{token}").bytes
+    @conversation = conversation
+    @agent = agent
+    @lock = Mutex.new
+    @status = :idle
+  end
+
+  def call(request, response)
+    respond = lambda do |status, body|
+      response.status = status
+      response['Content-Type'] = 'application/json; charset=utf-8'
+      response['Cache-Control'] = 'no-store'
+      response.body = JSON.generate(body)
+    end
+
+    return respond.call(404, error: 'Unknown route.') unless request.path == '/v1/assist'
+    return respond.call(405, error: 'Use POST.') unless request.request_method == 'POST'
+    unless authorized?(request['authorization'])
+      return respond.call(401, error: 'Authorization required.')
+    end
+
+    media_type = request.content_type.to_s.split(';', 2).first.to_s.strip
+    return respond.call(415, error: 'Use application/json.') unless media_type.casecmp?('application/json')
+    length = Integer(request['content-length'].to_s, exception: false)
+    if request['transfer-encoding'] || !length || !length.between?(1, MAX_BYTES)
+      return respond.call(413, error: 'Use a JSON body up to 8192 bytes with Content-Length.')
+    end
+
+    body = request.body.to_s.force_encoding(Encoding::UTF_8)
+    return respond.call(400, error: 'Use UTF-8 JSON.') unless body.valid_encoding?
+
+    payload = JSON.parse(body)
+    transcript = payload.fetch('text', '').strip if payload.is_a?(Hash) && payload['text'].is_a?(String)
+    unless transcript && !transcript.empty? && transcript.length <= 1_000
+      return respond.call(400, error: 'Give a transcript of 1 to 1000 characters.')
+    end
+
+    if transcript.casecmp?('Donebird status')
+      return respond.call(200, reply: status_reply)
+    end
+
+    background = payload['background'] == true
+    if background && !@conversation
+      return respond.call(422, error: 'Select an agent before starting a task.')
+    end
+    if transcript.casecmp?('check Donebird')
+      return respond.call(200, reply: DonebirdConversation.reply_to(transcript, nil))
+    end
+    unless begin_turn
+      return respond.call(409, reply: "#{agent_name} is already working. Ask Donebird for status.")
+    end
+
+    if background
+      @worker = Thread.new { background_turn(transcript) }
+      return respond.call(200, reply: "#{agent_name} is working. Ask Donebird for status.")
+    end
+
+    begin
+      respond.call(200, reply: finish_turn(transcript))
+    rescue StandardError
+      @lock.synchronize { @status = :failed }
+      raise
+    end
+  rescue JSON::ParserError
+    respond.call(400, error: 'Invalid JSON.')
+  rescue IOError, SystemCallError, RuntimeError
+    respond.call(502, error: 'Donebird could not get a reply.')
+  end
+
+  def stop
+    @worker&.kill&.join
+  end
+
+  private
+
+  def agent_name
+    @agent == 'claude' ? 'Claude Code' : 'Codex'
+  end
+
+  def begin_turn
+    @lock.synchronize do
+      return false if @status == :working || @worker&.alive?
+
+      @status = :working
+      true
+    end
+  end
+
+  def finish_turn(transcript)
+    answer = speech(DonebirdConversation.reply_to(transcript, @conversation))
+    @lock.synchronize { @status, @last_reply = :completed, answer }
+    answer
+  end
+
+  def status_reply
+    @lock.synchronize do
+      return 'Donebird is in demo mode.' unless @conversation
+
+      case @status
+      when :working then "#{agent_name} is working."
+      when :completed then "#{agent_name} finished. #{@last_reply}"[0, 600]
+      when :failed then "#{agent_name} could not complete the last request."
+      else "#{agent_name} is ready."
+      end
+    end
+  end
+
+  def background_turn(transcript)
+    answer = speech(@conversation.reply(transcript, background: true))
+    event = {
+      'type' => @agent == 'claude' ? 'donebird-claude-turn-complete' : 'agent-turn-complete',
+      'thread-id' => @conversation.thread_id,
+      'turn-id' => SecureRandom.uuid
+    }
+  rescue StandardError
+    @lock.synchronize { @status = :failed }
+  else
+    @lock.synchronize { @status, @last_reply = :completed, answer }
+    system(File.expand_path('donebird', __dir__), 'notify', JSON.generate(event))
+  end
+
+  def speech(text)
+    text.gsub(/[[:cntrl:]]/, ' ').strip[0, 600]
+  end
+
+  def authorized?(header)
+    actual = Digest::SHA256.digest(header.to_s).bytes
+    @authorization.zip(actual).reduce(0) { |difference, (left, right)| difference | (left ^ right) }.zero?
+  end
+end
+
+options = { port: 8765 }
+parser = OptionParser.new do |flags|
+  flags.banner = 'Usage: donebird-assist [--agent codex|claude] [--port PORT]'
+  flags.on('--codex', 'Use a dedicated Codex conversation.') { options[:agent] = 'codex' }
+  flags.on('--agent NAME', %w[codex claude], 'Use a dedicated Codex or Claude Code conversation.') do |agent|
+    options[:agent] = agent
+  end
+  flags.on('--port PORT', Integer, 'Loopback HTTP port. Default: 8765.') { |port| options[:port] = port }
+  flags.on('--codex-workspace DIR', 'Allow background Codex requests to write in this workspace.') do |directory|
+    options[:codex_workspace] = File.realpath(directory)
+    abort 'Choose a workspace directory.' unless File.directory?(options[:codex_workspace])
+  end
+end
+
+begin
+  parser.parse!
+  abort parser.to_s unless ARGV.empty? && options[:port].between?(0, 65_535)
+  if options[:codex_workspace] && options[:agent] != 'codex'
+    abort '--codex-workspace requires --agent codex.'
+  end
+
+  token = ENV.delete('DONEBIRD_BRIDGE_TOKEN').to_s
+  unless /\A[A-Za-z0-9_-]{32,128}\z/.match?(token)
+    abort 'Set DONEBIRD_BRIDGE_TOKEN to a random token with at least 32 letters, digits, underscores or hyphens.'
+  end
+
+  Dir.mktmpdir('donebird-assist-') do |workspace|
+    agent = options[:agent]
+    conversation = case agent
+                   when 'codex'
+                     CodexConversation.new(options[:codex_workspace] || workspace,
+                                           allow_workspace_writes: !!options[:codex_workspace])
+                   when 'claude' then ClaudeConversation.new(workspace)
+                   end
+    endpoint = AssistEndpoint.new(token, conversation, agent)
+    server = WEBrick::HTTPServer.new(
+      BindAddress: '127.0.0.1', Port: options[:port], AccessLog: [],
+      Logger: WEBrick::Log.new($stderr, WEBrick::Log::ERROR), RequestTimeout: 10
+    )
+    server.mount_proc('/v1/assist', &endpoint.method(:call))
+    %w[INT TERM].each { |signal| trap(signal) { server.shutdown } }
+    $stdout.puts "Donebird Assist listening on http://127.0.0.1:#{server.config[:Port]}/v1/assist"
+    $stdout.flush
+    server.start
+    endpoint.stop
+  end
+rescue OptionParser::ParseError, SystemCallError => error
+  abort "Donebird: #{error.message}"
+end

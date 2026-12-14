@@ -1,49 +1,10 @@
 #!/usr/bin/ruby
 # frozen_string_literal: true
 
-require 'json'
-require 'open3'
 require 'optparse'
 require 'tempfile'
 require 'tmpdir'
-
-# One emulator process owns one newly created session.
-class CodexConversation
-  def initialize(workspace)
-    @workspace = workspace
-  end
-
-  def reply(transcript)
-    command = [
-      'codex', '--sandbox', 'read-only', '--ask-for-approval', 'never',
-      'exec', '--ignore-user-config', '--skip-git-repo-check', '--json',
-      '--disable', 'shell_tool', '--disable', 'plugins', '--disable', 'hooks',
-      '-c', 'web_search="disabled"'
-    ]
-    command.concat(['resume', @thread_id]) if @thread_id
-    prompt = "Reply in plain text in one or two short sentences, suitable for speech.\n\n#{transcript}"
-    stdout, stderr, result = Open3.capture3(*command, '-', stdin_data: prompt, chdir: @workspace)
-    raise "Codex exited with status #{result.exitstatus || 'unknown'}. #{stderr.lines.last.to_s.strip}" unless result.success?
-
-    events = stdout.each_line.map { |line| JSON.parse(line) }
-    thread = events.find { |event| event['type'] == 'thread.started' }
-    thread_id = thread && thread['thread_id']
-    completed = events.any? { |event| event['type'] == 'turn.completed' }
-    reply = events.reverse_each.find do |event|
-      event['type'] == 'item.completed' && event.dig('item', 'type') == 'agent_message'
-    end
-    answer = reply&.dig('item', 'text').to_s.strip
-
-    unless thread_id && (!@thread_id || @thread_id == thread_id) && completed && !answer.empty?
-      raise 'Codex did not report a completed reply on the expected session.'
-    end
-
-    @thread_id = thread_id
-    answer
-  rescue JSON::ParserError
-    raise 'Codex returned invalid JSON events.'
-  end
-end
+require_relative 'lib/donebird_conversation'
 
 def audio_reply(directory, number, reply)
   path = File.join(directory, "reply-#{number}.aiff")
@@ -63,15 +24,6 @@ def audio_reply(directory, number, reply)
   puts "Audio: #{path}"
 end
 
-def reply_to(transcript, conversation)
-  if transcript.casecmp?('check Donebird')
-    _, _, result = Open3.capture3('/usr/bin/ruby', '-c', File.join(__dir__, 'donebird'))
-    return result.success? ? 'Donebird syntax check passed.' : 'Donebird syntax check failed.'
-  end
-
-  conversation ? conversation.reply(transcript) : "I heard: #{transcript}"
-end
-
 def run_loop(conversation, audio_directory)
   number = 0
   loop do
@@ -88,7 +40,7 @@ def run_loop(conversation, audio_directory)
     next if transcript.empty?
 
     begin
-      reply = reply_to(transcript, conversation)
+      reply = DonebirdConversation.reply_to(transcript, conversation)
       clean = reply.gsub(/[[:cntrl:]]/, ' ').strip
       puts "Reply: #{clean}"
       number += 1

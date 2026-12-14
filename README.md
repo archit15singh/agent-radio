@@ -6,7 +6,7 @@ Our goal is to use [echo-dot-assist](https://github.com/Gamer92000/echo-dot-assi
 
 Donebird is a macOS experiment in talking to coding agents from across the room. It can announce completed Codex CLI turns and simulate a two-way voice conversation before an Echo Dot is connected. Both features use the Ruby runtime shipped with macOS, and audio uses the built-in `say` command.
 
-## Try the Echo Dot emulator
+## Try the terminal demo
 
 Run from the clone. No Echo, microphone, or Codex account is required for the offline demo.
 
@@ -24,7 +24,7 @@ The live mode uses your existing Codex CLI sign-in.
 
 Give Codex a test call sign and ask for it on the next turn. The emulator creates a fresh read-only Codex session in a temporary working directory and resumes that same session for each follow-up. Shell tools, plugins, and hooks are disabled for these runs. Codex sends the conversation to its default provider and can retain it in local session history. The fixed `check Donebird` command still runs locally.
 
-Echo microphone capture, wake-word input, and the link to Home Assistant are future work. The hardware pilot will start with a read-only request and a spoken reply through the Dot.
+For recorded speech and the upstream virtual Echo, see the [voice test guide](docs/voice-verification.md).
 
 ## Enable Codex completion announcements
 
@@ -66,3 +66,38 @@ Quiet hours are off initially and follow the Mac's local time. The start is incl
 ## Disable announcements
 
 Stop selecting the profile for new sessions and remove `donebird.config.toml`. The optional state folder is `~/Library/Application Support/Donebird`. It contains settings and hashed turn identifiers with their delivery outcomes. Remove it to reset Donebird or finish uninstalling it. Set `DONEBIRD_STATE_DIR` to an absolute scratch directory when testing with separate state.
+
+## Try Home Assistant Assist without an Echo
+
+The bridge accepts an Assist transcript and returns text for Home Assistant to speak. Start it in the foreground on the same host as Home Assistant. It listens on loopback only and uses the host Ruby runtime with WEBrick.
+
+```sh
+export DONEBIRD_BRIDGE_TOKEN="$(/usr/bin/openssl rand -hex 24)"
+./donebird-assist
+```
+
+To exercise the bridge from another terminal, use the same token value in that shell.
+
+```sh
+curl --fail-with-body http://127.0.0.1:8765/v1/assist \
+  -H "Authorization: Bearer $DONEBIRD_BRIDGE_TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data '{"text":"check Donebird"}'
+```
+
+For a Home Assistant instance on the same host, merge [the REST command and intent script](home-assistant/donebird.yaml) into your configuration or an enabled Home Assistant package. Copy [the English sentences file](home-assistant/custom_sentences/en/donebird.yaml) to `custom_sentences/en/donebird.yaml` in your Home Assistant configuration directory. In Home Assistant's `secrets.yaml`, add `donebird_authorization: "Bearer YOUR_TOKEN"` using the bridge's token. Restart Home Assistant and type **check Donebird** or **ask Donebird what you can do** in Assist. A separate VM or host needs its own secure connection to the Mac.
+
+Run `./donebird-assist --agent codex` or `./donebird-assist --agent claude` to start a dedicated session using the selected CLI's sign-in. Requests share that session for the lifetime of the bridge, so use it with one trusted user. The bridge starts in demo mode by default. Stop it with Ctrl-C.
+
+| Say | What happens |
+| --- | --- |
+| “Check Donebird” | Run a fixed local syntax check and hear the result. |
+| “Ask Donebird what my last instruction was” | Get a short reply from the selected agent's session. |
+| “Tell Donebird to summarize our conversation” | Start a background turn and receive a completion cue. |
+| “Donebird status” | Hear whether the agent is ready, working, finished, or failed. |
+
+Agent tools are disabled by default. For a trusted **Codex** project, start the bridge with `--agent codex --codex-workspace /absolute/path/to/project` to permit background requests to run with Codex's workspace-write sandbox. This startup flag grants write access for spoken “Tell Donebird” requests. “Ask Donebird” stays read-only. Use the CLI's chosen provider for live agent requests and the local speech pipeline for audio.
+
+## Send completion cues to a satellite
+
+In the environment that launches Codex or the bridge, set `DONEBIRD_HA_URL` to your same-host Home Assistant origin (defaults to `http://127.0.0.1:8123`), `DONEBIRD_HA_SATELLITE` to the target `assist_satellite` entity, and `DONEBIRD_HA_TOKEN` to a Home Assistant access token kept outside the repo. The same mute, quiet-hours and duplicate logic applies. If Home Assistant rejects a request or its response is lost, Donebird records the outcome and suppresses automatic replay of that event. Unset the satellite variable to return to Mac speech.

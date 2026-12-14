@@ -1,0 +1,31 @@
+rest_command:
+  donebird_assist:
+    url: http://127.0.0.1:8765/v1/assist
+    method: post
+    headers:
+      authorization: !secret donebird_authorization
+    content_type: application/json
+    payload: '{{ {"text": transcript, "background": background} | to_json }}'
+    timeout: 45
+
+intent_script:
+  DonebirdVoice:
+    description: Ask Donebird a question or run its fixed local check.
+    action:
+      - variables:
+          result: {}
+      - action: rest_command.donebird_assist
+        data:
+          transcript: "{{ task | default(question | default('check Donebird')) }}"
+          background: "{{ task is defined }}"
+        response_variable: result
+        continue_on_error: true
+      - stop: ""
+        response_variable: result
+    speech:
+      text: >-
+        {% if action_response is mapping and action_response.get('status') in [200, 409] %}
+          {{ action_response.content.reply }}
+        {% else %}
+          Donebird could not answer. Try again in a moment.
+        {% endif %}

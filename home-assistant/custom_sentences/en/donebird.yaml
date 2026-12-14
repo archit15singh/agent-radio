@@ -1,0 +1,18 @@
+language: en
+intents:
+  DonebirdVoice:
+    data:
+      - sentences:
+          - "check Donebird"
+      - sentences:
+          - "Donebird status"
+          - "ask Donebird for status"
+        slots:
+          question: "Donebird status"
+      - sentences:
+          - "ask Donebird {donebird_question:question}"
+      - sentences:
+          - "tell Donebird to {donebird_question:task}"
+lists:
+  donebird_question:
+    wildcard: true
