@@ -98,7 +98,31 @@ Run `./agent-radio-assist --agent codex` or `./agent-radio-assist --agent claude
 
 Agent tools are disabled by default. For a trusted **Codex** project, start the bridge with `--agent codex --codex-workspace /absolute/path/to/project` to permit background requests to run with Codex's workspace-write sandbox. This startup flag grants write access for spoken “Tell Agent Radio” requests. “Ask Agent Radio” stays read-only. Use the CLI's chosen provider for live agent requests and the local speech pipeline for audio.
 
-## Open a Computer Use request in desktop Codex
+## Run scoped Computer Use from Assist
+
+Agent Radio can submit a voice request to a local Codex App Server and speak the verified result. Peekaboo handles native Mac controls and a disposable Brave window. LinkedIn uses a separate, signed-out Brave browser driven by Playwright because the desktop accessibility tree was inconsistent on that site. [Architecture and test results](docs/desktop-architecture-research.md)
+
+Use a signed-in Codex CLI with Unix-socket App Server support, Peekaboo 4.9.12 or compatible, and Python 3.11 or newer with `aiohttp`. On the Mac, grant Peekaboo Screen Recording and Accessibility. Start the bridge with the same token you configured for Home Assistant.
+
+```sh
+python3 -m venv .venv-desktop
+.venv-desktop/bin/python -m pip install 'aiohttp>=3.10,<4'
+export AGENT_RADIO_DESKTOP_PYTHON="$PWD/.venv-desktop/bin/python"
+./agent-radio-assist --agent codex --computer-use "$(command -v peekaboo)"
+```
+
+For the optional public LinkedIn check, install Node.js and `playwright-core` in a directory you choose. Set `AGENT_RADIO_DESKTOP_PLAYWRIGHT` to the absolute path of that installation's `node_modules/playwright-core` and have Brave installed in `/Applications`.
+
+| Finish “Tell Agent Radio to use Computer Use to…” with | Verified action |
+| --- | --- |
+| “open Calculator and read the display” | Open Calculator and read its numeric display. |
+| “open DaVinci Resolve” | Open Resolve and check that its Project Manager is visible. |
+| “check Brave” | Click a test button in a temporary Brave profile and confirm the resulting page state. |
+| “open public LinkedIn in Brave” | Read a public About LinkedIn heading in a signed-out browser. |
+
+The first eligible task prints an `Agent Radio Codex console` command. Run it in Herdr to view the same thread and its tool events. Stop the bridge with Ctrl-C to close the local App Server. Use the bridge with a trusted microphone. It runs one request at a time and preauthorizes only the fixed action selected by the spoken request. A locked Mac blocks native window checks. The headless LinkedIn check can run while the screen is locked.
+
+## Open a Computer Use draft in desktop Codex
 
 Start the bridge with `./agent-radio-assist --agent codex --codex-desktop` from your signed-in macOS desktop session. Say **“Tell Agent Radio to use Computer Use to open Calculator and read the display.”** Agent Radio opens a new draft in the ChatGPT desktop app and Assist speaks a confirmation. Review the draft and press Send. Codex handles any app approval and macOS permission prompts. Read the result in the desktop chat.
 

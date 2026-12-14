@@ -102,7 +102,7 @@ async def command(*args, env=None, success=True, cwd=ROOT):
         raise RuntimeError(f"{args[0]} exited with {status}")
 
 
-async def verify_echo(hass, echo, pipeline, entry, recording, output, base_url, token):
+async def verify_echo(hass, echo, pipeline, entry, recording, output, base_url, token, desktop_reply=None):
     registry = entity_registry.async_get(hass)
 
     async def registered_satellite():
@@ -143,8 +143,8 @@ async def verify_echo(hass, echo, pipeline, entry, recording, output, base_url, 
     if recall.exists():
         cases.append(("recall", "button", recall, "blue bicycle"))
     desktop = output / "desktop.aiff"
-    if desktop.exists():
-        cases.append(("desktop", "button", desktop, "draft opened in codex"))
+    if desktop_reply:
+        cases.append(("desktop", "button", desktop, desktop_reply))
     for name, action, fixture, expected in cases:
         pcm = await asyncio.to_thread(subprocess.check_output, [
             "ffmpeg", "-nostdin", "-v", "error", "-i", str(fixture),
@@ -160,7 +160,7 @@ async def verify_echo(hass, echo, pipeline, entry, recording, output, base_url, 
         async def run_ended():
             return any(event.type.value in ("run-end", "error") for event in trace.events)
 
-        await eventually(run_ended)
+        await eventually(run_ended, 44 if name == "desktop" else 20)
         await echo.call("feed", pcm="")
         stages = {event.type.value: event.data for event in trace.events}
         if "error" in stages:

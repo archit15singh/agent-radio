@@ -75,6 +75,16 @@ The optional Lima stage requires signed-in Codex for the real completion event. 
 
 Add `--verify-desktop` to send the Calculator request through the virtual Echo's microphone and save the handoff confirmation in `echo-desktop.wav`. On the Mac, check the Calculator prompt in the new desktop Codex composer. Press Send and respond to any app or macOS permission prompts to test the GUI action separately. The harness checks the draft handoff reply. [Desktop chat links](https://learn.chatgpt.com/docs/app/commands#chats)
 
+To verify the App Server route instead, set the desktop Python and optional Playwright paths from the README and run:
+
+```sh
+"$lab/ha/bin/python" -B test/verify_voice.py "$lab/computer-use-results" \
+  --verify-computer-use "$(command -v peekaboo)" \
+  --lima agent-radio-e2e --hassmic "$guest_binary"
+```
+
+The default checks Calculator on an unlocked Mac. Use `--computer-use-case locked` to check its spoken refusal on a locked Mac, or `--computer-use-case linkedin` to verify the signed-out Brave route. Each run saves the captured result in `echo-desktop.wav`.
+
 ## Phone and Echo Dot acceptance
 
 Use the same Whisper and Piper pipeline in your Home Assistant installation and add the Agent Radio package and sentences as shown in the README. Open native Assist in the Home Assistant Companion app. Say “Check Agent Radio,” then try a question and a follow-up. The phone should speak both replies. The Companion client must be able to reach Home Assistant over the local network. [Assist on iPhone](https://www.home-assistant.io/voice_control/apple) · [Assist on Android](https://www.home-assistant.io/voice_control/android/)

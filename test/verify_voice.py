@@ -71,6 +71,8 @@ async def run(args):
             command.extend(["--agent", args.agent])
         if args.verify_desktop:
             command.append("--codex-desktop")
+        if args.verify_computer_use:
+            command.extend(["--computer-use", args.verify_computer_use])
         workspace = None
         if args.verify_write:
             workspace = Path(temporary) / "project"
@@ -114,16 +116,19 @@ async def run(args):
                 await audio_checks(args, base_url, access_token, pipeline.id, workspace)
                 await check_legacy_sentences(hass)
                 if args.lima:
-                    if args.verify_desktop:
+                    if args.verify_desktop or args.verify_computer_use:
+                        speech, expected = desktop_case(args)
                         subprocess.run([
                             "say", "-v", "Samantha", "-r", "155", "-o",
                             str(args.output / "desktop.aiff"),
-                            "Tell Agent Radio to use Computer Use to open Calculator and read the display.",
+                            f"Tell Agent Radio to use Computer Use to {speech}.",
                         ], check=True)
+                    else:
+                        expected = None
                     async with VirtualEcho(args.lima, args.hassmic, args.http_port) as echo:
                         entry = await add_service(hass, "esphome", HOST_PORT, echo.key)
                         await verify_echo(hass, echo, pipeline.id, entry, args.output / "check.aiff",
-                                          args.output, base_url, access_token)
+                                          args.output, base_url, access_token, desktop_reply=expected)
                 await stopped_bridge_check(args, base_url, access_token, pipeline.id, bridge)
             finally:
                 await hass.async_stop(force=True)
@@ -143,6 +148,16 @@ async def check_legacy_sentences(hass):
         if reply.strip() != "Agent Radio syntax check passed.":
             raise RuntimeError(f"{sentence!r} returned {reply!r}")
     print("PASS installed Assist grammar accepts Donebird, Birdline and Bird Line", flush=True)
+
+
+def desktop_case(args):
+    if args.verify_desktop:
+        return "open Calculator and read the display", "draft opened in codex"
+    return {
+        "calculator": ("open Calculator and read the display", "calculator displays"),
+        "locked": ("open Calculator and read the display", "the mac is locked"),
+        "linkedin": ("open public LinkedIn in Brave", "brave verified the public about linkedin page"),
+    }[args.computer_use_case]
 
 
 async def audio_checks(args, base_url, token, pipeline, workspace):
@@ -239,15 +254,19 @@ def main():
     parser.add_argument("--hassmic", default="/tmp/echo-dot-assist/build/hassmic-host")
     parser.add_argument("--verify-write", action="store_true",
                         help="Allow a Codex voice task to write in a disposable workspace")
-    parser.add_argument("--verify-desktop", action="store_true",
-                        help="Open a Calculator request as a Codex desktop draft from virtual Echo audio")
+    desktop = parser.add_mutually_exclusive_group()
+    desktop.add_argument("--verify-desktop", action="store_true",
+                         help="Open a Calculator request as a Codex desktop draft from virtual Echo audio")
+    desktop.add_argument("--verify-computer-use", metavar="PEEKABOO",
+                         help="Run the opted-in App Server Computer Use path from virtual Echo audio")
+    parser.add_argument("--computer-use-case", choices=["calculator", "locked", "linkedin"], default="calculator")
     args = parser.parse_args()
     if args.lima and (not args.lima.replace("-", "").isalnum() or not args.hassmic.startswith("/")):
         parser.error("Specify a Lima instance name and an absolute guest binary path")
     if args.verify_write and args.agent != "codex":
         parser.error("--verify-write requires --agent codex")
-    if args.verify_desktop and not args.lima:
-        parser.error("--verify-desktop requires --lima")
+    if (args.verify_desktop or args.verify_computer_use) and not args.lima:
+        parser.error("Desktop verification requires --lima")
     asyncio.run(run(args))
 
 
