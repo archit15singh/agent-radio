@@ -3,16 +3,16 @@ intents:
   DonebirdVoice:
     data:
       - sentences:
-          - "check (Birdline|Bird Line|Donebird)"
+          - "check (Agent Radio|AgentRadio|Birdline|Bird Line|Donebird)"
       - sentences:
-          - "(Birdline|Bird Line|Donebird) status"
-          - "ask (Birdline|Bird Line|Donebird) for status"
+          - "(Agent Radio|AgentRadio|Birdline|Bird Line|Donebird) status"
+          - "ask (Agent Radio|AgentRadio|Birdline|Bird Line|Donebird) for status"
         slots:
-          question: "Birdline status"
+          question: "Agent Radio status"
       - sentences:
-          - "ask (Birdline|Bird Line|Donebird) {donebird_question:question}"
+          - "ask (Agent Radio|AgentRadio|Birdline|Bird Line|Donebird) {donebird_question:question}"
       - sentences:
-          - "tell (Birdline|Bird Line|Donebird) to {donebird_question:task}"
+          - "tell (Agent Radio|AgentRadio|Birdline|Bird Line|Donebird) to {donebird_question:task}"
 lists:
   donebird_question:
     wildcard: true

@@ -141,7 +141,7 @@ async def verify_echo(hass, echo, pipeline, entry, recording, output, base_url, 
     ]
     recall = output / "recall.aiff"
     if recall.exists():
-        cases.append(("recall", "button", recall, "silver maple"))
+        cases.append(("recall", "button", recall, "blue bicycle"))
     for name, action, fixture, expected in cases:
         pcm = await asyncio.to_thread(subprocess.check_output, [
             "ffmpeg", "-nostdin", "-v", "error", "-i", str(fixture),
@@ -164,7 +164,7 @@ async def verify_echo(hass, echo, pipeline, entry, recording, output, base_url, 
             raise RuntimeError(f"Virtual Echo {name} pipeline error: {stages['error']!r}")
         transcript = stages["stt-end"]["stt_output"]["text"]
         reply = stages["tts-start"]["tts_input"]
-        if "birdline" not in transcript.casefold().replace(" ", "") or expected not in reply.casefold():
+        if "agentradio" not in transcript.casefold().replace(" ", "") or expected not in reply.casefold():
             raise RuntimeError(f"{name}: {transcript!r} -> {reply!r}")
         await eventually(lambda: audio_since(start))
         await eventually(lambda: state_is("idle"))
@@ -181,7 +181,7 @@ async def verify_echo(hass, echo, pipeline, entry, recording, output, base_url, 
 
 
 async def verify_notifications(hass, echo, satellite, base_url, token, output):
-    notifier = str(ROOT / "birdline")
+    notifier = str(ROOT / "agent-radio")
 
     async def played_since(offset):
         async def finished():
@@ -192,16 +192,16 @@ async def verify_notifications(hass, echo, satellite, base_url, token, output):
         await eventually(finished)
         return base64.b64decode(await echo.call("read", offset=offset))
 
-    with tempfile.TemporaryDirectory(prefix="birdline-notify-") as directory:
-        env = dict(os.environ, BIRDLINE_STATE_DIR=directory, BIRDLINE_HA_URL=base_url,
-                   BIRDLINE_HA_TOKEN=token, BIRDLINE_HA_SATELLITE=satellite)
+    with tempfile.TemporaryDirectory(prefix="agent-radio-notify-") as directory:
+        env = dict(os.environ, AGENT_RADIO_STATE_DIR=directory, AGENT_RADIO_HA_URL=base_url,
+                   AGENT_RADIO_HA_TOKEN=token, AGENT_RADIO_HA_SATELLITE=satellite)
         receipt = Path(directory) / "receipt.json"
         writer = "File.write(ARGV.fetch(0), ARGV.fetch(1))"
         hook = json.dumps([notifier, "notify", "/usr/bin/ruby", "-e", writer, str(receipt)])
         before = await echo.call("size")
         await command("codex", "exec", "--ignore-user-config", "--skip-git-repo-check",
                       "--sandbox", "read-only", "-c", f"notify={hook}",
-                      "Reply only Birdline ready. Use no tools.", env=env, cwd=directory)
+                      "Reply only Agent Radio ready. Use no tools.", env=env, cwd=directory)
         event = receipt.read_text()
         original = json.loads(event)
         if original["type"] != "agent-turn-complete":

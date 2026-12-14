@@ -10,7 +10,7 @@ import tempfile
 
 
 def main(binary, port, key):
-    with tempfile.TemporaryDirectory(prefix="birdline-echo-") as directory:
+    with tempfile.TemporaryDirectory(prefix="agent-radio-echo-") as directory:
         state = Path(directory)
         capture, playback = state / "mic.raw", state / "speaker.raw"
         capture.touch()
@@ -24,7 +24,7 @@ def main(binary, port, key):
                    HASSMIC_ARB_ADDR="127.255.255.255",
                    HASSMIC_LOG_TOPICS="all")
         daemon = subprocess.Popen([
-            binary, "-P", "esphome", "-p", port, "-n", "Birdline Echo",
+            binary, "-P", "esphome", "-p", port, "-n", "Agent Radio Echo",
             "-L", "-E", "-B", "-V", "-b", "/dev/null", "-z", "0", "-o", "0",
         ], env=env, stdout=sys.stderr)
         try:

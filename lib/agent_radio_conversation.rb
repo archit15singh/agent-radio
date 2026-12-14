@@ -3,12 +3,14 @@
 require 'json'
 require 'open3'
 require 'timeout'
+require_relative 'agent_radio_config'
 
 module AgentCommand
   module_function
 
   def run(command, workspace, prompt, timeout:)
-    Open3.popen2({'BIRDLINE_HA_TOKEN' => nil, 'DONEBIRD_HA_TOKEN' => nil}, *command, chdir: workspace,
+    environment = AgentRadioConfig::PREFIXES.to_h { |prefix| ["#{prefix}_HA_TOKEN", nil] }
+    Open3.popen2(environment, *command, chdir: workspace,
                  err: File::NULL, pgroup: true) do |input, output, process|
       reader = Thread.new do
         Thread.current.report_on_exception = false
@@ -120,17 +122,19 @@ class ClaudeConversation
   end
 end
 
-module BirdlineConversation
+module AgentRadioConversation
+  SPOKEN_NAME = /(?:agent[ -]?radio|bird ?line|donebird)/i
+
   module_function
 
   def check?(transcript)
-    /\Acheck (?:bird ?line|donebird)\z/i.match?(transcript)
+    /\Acheck #{SPOKEN_NAME}\z/i.match?(transcript)
   end
 
   def reply_to(transcript, conversation)
     if check?(transcript)
-      _, _, result = Open3.capture3('/usr/bin/ruby', '-c', File.expand_path('../birdline', __dir__))
-      return result.success? ? 'Birdline syntax check passed.' : 'Birdline syntax check failed.'
+      _, _, result = Open3.capture3('/usr/bin/ruby', '-c', File.expand_path('../agent-radio', __dir__))
+      return result.success? ? 'Agent Radio syntax check passed.' : 'Agent Radio syntax check failed.'
     end
 
     conversation ? conversation.reply(transcript) : "I heard: #{transcript}"

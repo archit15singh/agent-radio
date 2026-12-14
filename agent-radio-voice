@@ -1,0 +1,79 @@
+#!/usr/bin/ruby
+# frozen_string_literal: true
+
+require 'optparse'
+require 'tempfile'
+require 'tmpdir'
+require_relative 'lib/agent_radio_conversation'
+
+def audio_reply(directory, number, reply)
+  path = File.join(directory, "reply-#{number}.aiff")
+  spoken = reply.delete('[]')[0, 600]
+  return if spoken.strip.empty?
+
+  Tempfile.create('transcript-', directory) do |input|
+    input.write(spoken)
+    input.flush
+    _, _, status = Open3.capture3('/usr/bin/say', '-o', path, '-f', input.path)
+    unless status.success? && File.size?(path)
+      File.unlink(path) if File.exist?(path)
+      raise 'macOS speech could not render this reply.'
+    end
+  end
+
+  puts "Audio: #{path}"
+end
+
+def run_loop(conversation, audio_directory)
+  number = 0
+  loop do
+    $stdout.print('Press Enter to talk, or type :quit > ')
+    button = $stdin.gets
+    break unless button && button.strip != ':quit'
+    next unless button.strip.empty?
+
+    $stdout.print('Transcript > ')
+    input = $stdin.gets
+    break unless input
+
+    transcript = input.strip
+    next if transcript.empty?
+
+    begin
+      reply = AgentRadioConversation.reply_to(transcript, conversation)
+      clean = reply.gsub(/[[:cntrl:]]/, ' ').strip
+      puts "Reply: #{clean}"
+      number += 1
+      audio_reply(audio_directory, number, clean) if audio_directory
+    rescue SystemCallError, RuntimeError => error
+      warn "Agent Radio: #{error.message.gsub(/[[:cntrl:]]/, ' ')}"
+    end
+  end
+end
+
+options = {}
+parser = OptionParser.new do |flags|
+  flags.banner = 'Usage: agent-radio-voice [--codex] [--audio]'
+  flags.on('--codex', 'Talk to a new Codex session. Default: local transcript echo.') { options[:codex] = true }
+  flags.on('--audio', 'Render each reply to an AIFF file on this Mac.') { options[:audio] = true }
+end
+
+begin
+  parser.parse!
+  abort parser.to_s unless ARGV.empty?
+  $stdout.sync = true
+
+  audio_directory = Dir.mktmpdir('agent-radio-audio-') if options[:audio]
+  puts(options[:codex] ? 'Agent Radio · Codex conversation' : 'Agent Radio · Offline Echo Dot simulator')
+  if options[:codex]
+    Dir.mktmpdir('agent-radio-workspace-') do |workspace|
+      run_loop(CodexConversation.new(workspace), audio_directory)
+    end
+  else
+    run_loop(nil, audio_directory)
+  end
+rescue OptionParser::ParseError => error
+  abort "Agent Radio: #{error.message}"
+rescue Interrupt
+  puts
+end

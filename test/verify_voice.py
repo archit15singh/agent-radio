@@ -1,4 +1,4 @@
-"""Run the Birdline audio smoke test in a disposable Home Assistant instance."""
+"""Run the Agent Radio audio smoke test in a disposable Home Assistant instance."""
 import argparse
 import asyncio
 import os
@@ -37,7 +37,7 @@ async def add_service(hass, domain, port, key=None):
 def configure(directory, bridge_port, http_port, token, media_url):
     (directory / "configuration.yaml").write_text(f"""
 homeassistant:
-  name: Birdline test
+  name: Agent Radio test
   country: US
   language: en
   internal_url: "{media_url or f'http://127.0.0.1:{http_port}'}"
@@ -61,12 +61,12 @@ api:
 
 async def run(args):
     configure_event_loop(asyncio.get_running_loop())
-    with tempfile.TemporaryDirectory(prefix="birdline-voice-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="agent-radio-voice-") as temporary:
         token = secrets.token_hex(24)
         notify_state = Path(temporary) / "notifications"
         notify_state.mkdir()
         (notify_state / "muted").touch()
-        command = [str(ROOT / "birdline-assist"), "--port", "0"]
+        command = [str(ROOT / "agent-radio-assist"), "--port", "0"]
         if args.agent:
             command.extend(["--agent", args.agent])
         workspace = None
@@ -75,14 +75,14 @@ async def run(args):
             workspace.mkdir()
             command.extend(["--codex-workspace", str(workspace)])
         bridge = await asyncio.create_subprocess_exec(
-            *command, env=dict(os.environ, BIRDLINE_BRIDGE_TOKEN=token,
-                               BIRDLINE_STATE_DIR=str(notify_state)),
+            *command, env=dict(os.environ, AGENT_RADIO_BRIDGE_TOKEN=token,
+                               AGENT_RADIO_STATE_DIR=str(notify_state)),
             stdout=asyncio.subprocess.PIPE,
         )
         try:
             async with asyncio.timeout(10):
                 address = (await bridge.stdout.readline()).decode().strip()
-            if not address.startswith("Birdline Assist listening"):
+            if not address.startswith("Agent Radio Assist listening"):
                 raise RuntimeError("Bridge startup failed")
             media_url = f"http://127.0.0.1:{MEDIA_PORT}" if args.lima else None
             configure(Path(temporary), urlsplit(address.split()[-1]).port, args.http_port,
@@ -99,13 +99,13 @@ async def run(args):
                     registry, stt.entry_id) if e.domain == "stt")
                 tts_id = next(e.entity_id for e in entity_registry.async_entries_for_config_entry(
                     registry, tts.entry_id) if e.domain == "tts")
-                pipeline = await async_create_default_pipeline(hass, stt_id, tts_id, "Birdline")
+                pipeline = await async_create_default_pipeline(hass, stt_id, tts_id, "Agent Radio")
                 if pipeline is None:
                     raise RuntimeError("Speech engines do not share the test language")
                 hass.data[KEY_ASSIST_PIPELINE].pipeline_store.async_set_preferred_item(pipeline.id)
-                user = await hass.auth.async_create_user("Birdline test", group_ids=[GROUP_ID_ADMIN])
+                user = await hass.auth.async_create_user("Agent Radio test", group_ids=[GROUP_ID_ADMIN])
                 refresh = await hass.auth.async_create_refresh_token(
-                    user, token_type="long_lived_access_token", client_name="Birdline test"
+                    user, token_type="long_lived_access_token", client_name="Agent Radio test"
                 )
                 access_token = hass.auth.async_create_access_token(refresh)
                 base_url = f"http://127.0.0.1:{args.http_port}"
@@ -126,34 +126,34 @@ async def run(args):
 
 
 async def check_legacy_sentences(hass):
-    for sentence in ("Check Donebird", "Check Bird Line"):
+    for sentence in ("Check Donebird", "Check Birdline", "Check Bird Line"):
         result = await hass.services.async_call(
             "conversation", "process", {"text": sentence, "language": "en"},
             blocking=True, return_response=True,
         )
         reply = result["response"]["speech"]["plain"]["speech"]
-        if reply.strip() != "Birdline syntax check passed.":
+        if reply.strip() != "Agent Radio syntax check passed.":
             raise RuntimeError(f"{sentence!r} returned {reply!r}")
-    print("PASS installed Assist grammar accepts Donebird and Bird Line", flush=True)
+    print("PASS installed Assist grammar accepts Donebird, Birdline and Bird Line", flush=True)
 
 
 async def audio_checks(args, base_url, token, pipeline, workspace):
     args.output.mkdir(parents=True)
     cases = [
-        ("check", "Check Birdline.", "Birdline syntax check passed"),
+        ("check", "Check Agent Radio.", "Agent Radio syntax check passed"),
     ]
     if args.agent:
         cases.extend([
-            ("remember", "Ask Birdline. Remember my call sign is Silver Maple. "
-             "Reply with acknowledged.", "acknowledged"),
-            ("recall", "Ask Birdline. What is my call sign?", "Silver Maple"),
+            ("remember", "Ask Agent Radio. My secret phrase is blue bicycle. "
+             "Repeat the phrase.", "blue bicycle"),
+            ("recall", "Ask Agent Radio. What is my secret phrase?", "blue bicycle"),
         ])
     for name, words, expected in cases:
         fixture = args.output / f"{name}.aiff"
         subprocess.run(["say", "-v", "Samantha", "-r", "155", "-o", str(fixture), words],
                        check=True)
         result = await replay(base_url, token, fixture, args.output / name, pipeline)
-        if "birdline" not in result["transcript"].casefold().replace(" ", "") or expected.casefold() not in result["reply"].casefold():
+        if "agentradio" not in result["transcript"].casefold().replace(" ", "") or expected.casefold() not in result["reply"].casefold():
             raise RuntimeError(f"{name}: {result!r}")
         print(f'PASS {name}: {result["transcript"]!r} -> {result["reply"]!r}', flush=True)
 
@@ -177,13 +177,13 @@ async def background_check(args, base_url, token, pipeline, workspace):
     agent_name = "Claude Code" if args.agent == "claude" else "Codex"
     task = args.output / "task.aiff"
     status = args.output / "status.aiff"
-    instruction = "Tell Birdline to reply with only the words, test complete."
+    instruction = "Tell Agent Radio to reply with only the words, test complete."
     if workspace:
-        instruction = ("Tell Birdline to create a file named marker dot T X T. "
+        instruction = ("Tell Agent Radio to create a file named marker dot T X T. "
                        "Write the words silver maple in it. Then reply test complete.")
     for fixture, words in (
         (task, instruction),
-        (status, "Birdline status."),
+        (status, "Agent Radio status."),
     ):
         subprocess.run(["say", "-v", "Samantha", "-r", "155", "-o", str(fixture), words], check=True)
 
@@ -215,7 +215,7 @@ async def stopped_bridge_check(args, base_url, token, pipeline, bridge):
     await bridge.wait()
     result = await replay(base_url, token, args.output / "check.aiff",
                           args.output / "bridge-down", pipeline)
-    if "Birdline could not answer" not in result["reply"]:
+    if "Agent Radio could not answer" not in result["reply"]:
         raise RuntimeError(f"Expected spoken failure: {result!r}")
     print("PASS stopped bridge: spoken failure", flush=True)
 

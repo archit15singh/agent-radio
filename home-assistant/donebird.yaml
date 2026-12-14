@@ -10,13 +10,13 @@ rest_command:
 
 intent_script:
   DonebirdVoice:
-    description: Ask Birdline a question or run its fixed local check.
+    description: Ask Agent Radio a question or run its fixed local check.
     action:
       - variables:
           result: {}
       - action: rest_command.donebird_assist
         data:
-          transcript: "{{ task | default(question | default('check Birdline')) }}"
+          transcript: "{{ task | default(question | default('check Agent Radio')) }}"
           background: "{{ task is defined }}"
         response_variable: result
         continue_on_error: true
@@ -27,5 +27,5 @@ intent_script:
         {% if action_response is mapping and action_response.get('status') in [200, 409] %}
           {{ action_response.content.reply }}
         {% else %}
-          Birdline could not answer. Try again in a moment.
+          Agent Radio could not answer. Try again in a moment.
         {% endif %}
