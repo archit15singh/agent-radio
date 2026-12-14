@@ -142,6 +142,9 @@ async def verify_echo(hass, echo, pipeline, entry, recording, output, base_url, 
     recall = output / "recall.aiff"
     if recall.exists():
         cases.append(("recall", "button", recall, "blue bicycle"))
+    desktop = output / "desktop.aiff"
+    if desktop.exists():
+        cases.append(("desktop", "button", desktop, "draft opened in codex"))
     for name, action, fixture, expected in cases:
         pcm = await asyncio.to_thread(subprocess.check_output, [
             "ffmpeg", "-nostdin", "-v", "error", "-i", str(fixture),

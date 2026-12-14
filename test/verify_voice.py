@@ -69,6 +69,8 @@ async def run(args):
         command = [str(ROOT / "agent-radio-assist"), "--port", "0"]
         if args.agent:
             command.extend(["--agent", args.agent])
+        if args.verify_desktop:
+            command.append("--codex-desktop")
         workspace = None
         if args.verify_write:
             workspace = Path(temporary) / "project"
@@ -112,6 +114,12 @@ async def run(args):
                 await audio_checks(args, base_url, access_token, pipeline.id, workspace)
                 await check_legacy_sentences(hass)
                 if args.lima:
+                    if args.verify_desktop:
+                        subprocess.run([
+                            "say", "-v", "Samantha", "-r", "155", "-o",
+                            str(args.output / "desktop.aiff"),
+                            "Tell Agent Radio to use Computer Use to open Calculator and read the display.",
+                        ], check=True)
                     async with VirtualEcho(args.lima, args.hassmic, args.http_port) as echo:
                         entry = await add_service(hass, "esphome", HOST_PORT, echo.key)
                         await verify_echo(hass, echo, pipeline.id, entry, args.output / "check.aiff",
@@ -231,11 +239,15 @@ def main():
     parser.add_argument("--hassmic", default="/tmp/echo-dot-assist/build/hassmic-host")
     parser.add_argument("--verify-write", action="store_true",
                         help="Allow a Codex voice task to write in a disposable workspace")
+    parser.add_argument("--verify-desktop", action="store_true",
+                        help="Open a Calculator request as a Codex desktop draft from virtual Echo audio")
     args = parser.parse_args()
     if args.lima and (not args.lima.replace("-", "").isalnum() or not args.hassmic.startswith("/")):
         parser.error("Specify a Lima instance name and an absolute guest binary path")
     if args.verify_write and args.agent != "codex":
         parser.error("--verify-write requires --agent codex")
+    if args.verify_desktop and not args.lima:
+        parser.error("--verify-desktop requires --lima")
     asyncio.run(run(args))
 
 

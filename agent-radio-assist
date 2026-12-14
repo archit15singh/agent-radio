@@ -5,17 +5,20 @@ require 'optparse'
 require 'digest'
 require 'securerandom'
 require 'tmpdir'
+require 'uri'
 require 'webrick'
 require_relative 'lib/agent_radio_config'
 require_relative 'lib/agent_radio_conversation'
 
 class AssistEndpoint
   MAX_BYTES = 8_192
+  COMPUTER_USE = /\Ause computer use to\s+(.+)\z/i
 
-  def initialize(token, conversation, agent)
+  def initialize(token, conversation, agent, desktop: false)
     @authorization = Digest::SHA256.digest("Bearer #{token}").bytes
     @conversation = conversation
     @agent = agent
+    @desktop = desktop
     @lock = Mutex.new
     @status = :idle
   end
@@ -55,6 +58,9 @@ class AssistEndpoint
     end
 
     background = payload['background'] == true
+    if background && (desktop_request = COMPUTER_USE.match(transcript))
+      return respond.call(200, reply: desktop_reply(desktop_request[1]))
+    end
     if background && !@conversation
       return respond.call(422, error: 'Select an agent before starting a task.')
     end
@@ -87,6 +93,22 @@ class AssistEndpoint
   end
 
   private
+
+  def desktop_reply(request)
+    return 'Computer Use handoff is disabled. Start the bridge with Codex desktop enabled.' unless @desktop
+
+    prompt = "Use Computer Use for this request. Reply briefly with what you verified.\n\n#{request}"
+    url = "codex://threads/new?#{URI.encode_www_form(prompt: prompt)}"
+    if open_desktop_draft(url)
+      'Draft opened in Codex. Review and send it on your Mac.'
+    else
+      'Agent Radio could not open Codex on your Mac.'
+    end
+  end
+
+  def open_desktop_draft(url)
+    system('/usr/bin/open', '-b', 'com.openai.codex', url, out: File::NULL, err: File::NULL)
+  end
 
   def agent_name
     @agent == 'claude' ? 'Claude Code' : 'Codex'
@@ -146,12 +168,15 @@ end
 
 options = { port: 8765 }
 parser = OptionParser.new do |flags|
-  flags.banner = 'Usage: agent-radio-assist [--agent codex|claude] [--port PORT]'
+  flags.banner = 'Usage: agent-radio-assist [--agent codex|claude] [--codex-desktop] [--port PORT]'
   flags.on('--codex', 'Use a dedicated Codex conversation.') { options[:agent] = 'codex' }
   flags.on('--agent NAME', %w[codex claude], 'Use a dedicated Codex or Claude Code conversation.') do |agent|
     options[:agent] = agent
   end
   flags.on('--port PORT', Integer, 'Loopback HTTP port. Default: 8765.') { |port| options[:port] = port }
+  flags.on('--codex-desktop', 'Open Computer Use requests as drafts in the Codex desktop app.') do
+    options[:desktop] = true
+  end
   flags.on('--codex-workspace DIR', 'Allow background Codex requests to write in this workspace.') do |directory|
     options[:codex_workspace] = File.realpath(directory)
     abort 'Choose a workspace directory.' unless File.directory?(options[:codex_workspace])
@@ -178,7 +203,7 @@ begin
                                            allow_workspace_writes: !!options[:codex_workspace])
                    when 'claude' then ClaudeConversation.new(workspace)
                    end
-    endpoint = AssistEndpoint.new(token, conversation, agent)
+    endpoint = AssistEndpoint.new(token, conversation, agent, desktop: options[:desktop])
     server = WEBrick::HTTPServer.new(
       BindAddress: '127.0.0.1', Port: options[:port], AccessLog: [],
       Logger: WEBrick::Log.new($stderr, WEBrick::Log::ERROR), RequestTimeout: 10

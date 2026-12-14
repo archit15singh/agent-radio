@@ -98,6 +98,12 @@ Run `./agent-radio-assist --agent codex` or `./agent-radio-assist --agent claude
 
 Agent tools are disabled by default. For a trusted **Codex** project, start the bridge with `--agent codex --codex-workspace /absolute/path/to/project` to permit background requests to run with Codex's workspace-write sandbox. This startup flag grants write access for spoken “Tell Agent Radio” requests. “Ask Agent Radio” stays read-only. Use the CLI's chosen provider for live agent requests and the local speech pipeline for audio.
 
+## Open a Computer Use request in desktop Codex
+
+Start the bridge with `./agent-radio-assist --agent codex --codex-desktop` from your signed-in macOS desktop session. Say **“Tell Agent Radio to use Computer Use to open Calculator and read the display.”** Agent Radio opens a new draft in the ChatGPT desktop app and Assist speaks a confirmation. Review the draft and press Send. Codex handles any app approval and macOS permission prompts. Read the result in the desktop chat.
+
+The switch is optional. Ordinary voice questions and background tasks keep using the selected CLI session. Remove `--codex-desktop` to disable opening drafts. [Computer Use setup](https://learn.chatgpt.com/docs/computer-use) · [Desktop chat links](https://learn.chatgpt.com/docs/app/commands#chats)
+
 ## Send completion cues to a satellite
 
 In the environment that launches Codex or the bridge, set `AGENT_RADIO_HA_URL` to your same-host Home Assistant origin (defaults to `http://127.0.0.1:8123`), `AGENT_RADIO_HA_SATELLITE` to the target `assist_satellite` entity, and `AGENT_RADIO_HA_TOKEN` to a Home Assistant access token kept outside the repo. The same mute, quiet-hours and duplicate logic applies. If Home Assistant rejects a request or its response is lost, Agent Radio records the outcome and suppresses automatic replay of that event. Unset the satellite variable to return to Mac speech.

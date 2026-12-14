@@ -58,6 +58,16 @@ class AssistBridgeTest < Minitest::Test
     assert_equal '422', post(JSON.generate(text: 'Start a task', background: true)).code
   end
 
+  def test_desktop_requires_opt_in_and_authentication
+    body = JSON.generate(text: 'Use Computer Use to open Calculator.', background: true)
+    assert_equal '401', post(body, token: 'incorrect').code
+    response = post(body)
+    assert_equal '200', response.code
+    assert_match(/Computer Use handoff is disabled/, JSON.parse(response.body).fetch('reply'))
+    assert_equal 'Agent Radio is in demo mode.',
+                 JSON.parse(post('{"text":"Agent Radio status"}').body).fetch('reply')
+  end
+
   def test_rejects_invalid_or_oversized_input
     assert_equal '400', post('[').code
     assert_equal '400', post('{"text":null}').code
