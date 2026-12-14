@@ -101,7 +101,7 @@ def main():
     parser.add_argument("--url", default="http://127.0.0.1:8123")
     parser.add_argument("--pipeline")
     args = parser.parse_args()
-    result = asyncio.run(replay(args.url, os.environ["DONEBIRD_HA_TOKEN"],
+    result = asyncio.run(replay(args.url, os.environ["BIRDLINE_HA_TOKEN"],
                                 args.input, args.output, args.pipeline))
     print(json.dumps(result, indent=2))
 

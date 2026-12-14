@@ -3,7 +3,7 @@
 require 'fileutils'
 require 'minitest/autorun'
 require 'tmpdir'
-require_relative '../lib/donebird_conversation'
+require_relative '../lib/birdline_conversation'
 
 class ClaudeConversationTest < Minitest::Test
   def setup
@@ -18,7 +18,7 @@ class ClaudeConversationTest < Minitest::Test
       prompt = STDIN.read
       abort 'Unexpected tool flags' unless ARGV.include?('--safe-mode') &&
         ARGV[ARGV.index('--tools') + 1].empty? && ARGV.include?('--strict-mcp-config')
-      abort 'Notifier credential leaked to agent' if ENV['DONEBIRD_HA_TOKEN']
+      abort 'Notifier credential leaked to agent' if ENV['BIRDLINE_HA_TOKEN'] || ENV['DONEBIRD_HA_TOKEN']
       if prompt.include?('fail')
         puts JSON.generate(subtype: 'success', is_error: true, result: 'Not logged in')
       elsif prompt.downcase.include?('remember')
@@ -40,14 +40,17 @@ class ClaudeConversationTest < Minitest::Test
   end
 
   def test_resumes_the_exact_session
-    saved_token = ENV['DONEBIRD_HA_TOKEN']
-    ENV['DONEBIRD_HA_TOKEN'] = 'test-token'
+    saved_token = ENV['BIRDLINE_HA_TOKEN']
+    legacy_token = ENV['DONEBIRD_HA_TOKEN']
+    ENV['BIRDLINE_HA_TOKEN'] = 'test-token'
+    ENV['DONEBIRD_HA_TOKEN'] = 'legacy-test-token'
     assert_equal 'Remembered.', @conversation.reply('Remember the call sign.')
     assert_equal 'mock-session', @conversation.thread_id
     assert_equal 'Silver Maple.', @conversation.reply('What was the call sign?')
     assert_raises(RuntimeError) { @conversation.reply('Return on a changed session.') }
   ensure
-    ENV['DONEBIRD_HA_TOKEN'] = saved_token
+    ENV['BIRDLINE_HA_TOKEN'] = saved_token
+    ENV['DONEBIRD_HA_TOKEN'] = legacy_token
   end
 
   def test_does_not_treat_api_error_as_a_reply

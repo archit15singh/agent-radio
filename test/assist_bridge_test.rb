@@ -10,9 +10,9 @@ require 'timeout'
 class AssistBridgeTest < Minitest::Test
   def setup
     @token = SecureRandom.hex(24)
-    executable = File.expand_path('../donebird-assist', __dir__)
+    executable = File.expand_path('../birdline-assist', __dir__)
     @stdin, @stdout, @stderr, @process = Open3.popen3(
-      {'DONEBIRD_BRIDGE_TOKEN' => @token}, executable, '--port', '0'
+      {'BIRDLINE_BRIDGE_TOKEN' => @token}, executable, '--port', '0'
     )
     address = Timeout.timeout(5) { @stdout.gets }
     @port = address.to_s[%r{http://127\.0\.0\.1:(\d+)/v1/assist}, 1]
@@ -26,9 +26,19 @@ class AssistBridgeTest < Minitest::Test
   end
 
   def test_fixed_local_check
-    response = post(JSON.generate(text: 'check Donebird'))
+    response = post(JSON.generate(text: 'check Birdline'))
     assert_equal '200', response.code
-    assert_equal 'Donebird syntax check passed.', JSON.parse(response.body).fetch('reply')
+    assert_equal 'Birdline syntax check passed.', JSON.parse(response.body).fetch('reply')
+  end
+
+  def test_accepts_spaced_brand_and_legacy_phrases
+    ['check Bird Line', 'check Donebird'].each do |text|
+      response = post(JSON.generate(text: text))
+      assert_equal '200', response.code
+      assert_equal 'Birdline syntax check passed.', JSON.parse(response.body).fetch('reply')
+    end
+    response = post(JSON.generate(text: 'Donebird status'))
+    assert_equal 'Birdline is in demo mode.', JSON.parse(response.body).fetch('reply')
   end
 
   def test_offline_free_text
@@ -38,13 +48,13 @@ class AssistBridgeTest < Minitest::Test
   end
 
   def test_rejects_wrong_token
-    assert_equal '401', post('{"text":"check Donebird"}', token: 'incorrect').code
+    assert_equal '401', post('{"text":"check Birdline"}', token: 'incorrect').code
   end
 
   def test_offline_status_and_task_request
-    response = post(JSON.generate(text: 'Donebird status'))
+    response = post(JSON.generate(text: 'Birdline status'))
     assert_equal '200', response.code
-    assert_equal 'Donebird is in demo mode.', JSON.parse(response.body).fetch('reply')
+    assert_equal 'Birdline is in demo mode.', JSON.parse(response.body).fetch('reply')
     assert_equal '422', post(JSON.generate(text: 'Start a task', background: true)).code
   end
 
@@ -54,7 +64,7 @@ class AssistBridgeTest < Minitest::Test
     assert_equal '400', post('{"text":" "}').code
     assert_equal '400', post(JSON.generate(text: 'x' * 1_001)).code
     assert_equal '413', post(JSON.generate(text: 'x' * 8_193)).code
-    assert_equal '415', post('check Donebird', content_type: 'text/plain').code
+    assert_equal '415', post('check Birdline', content_type: 'text/plain').code
   end
 
   private

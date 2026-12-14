@@ -8,7 +8,7 @@ module AgentCommand
   module_function
 
   def run(command, workspace, prompt, timeout:)
-    Open3.popen2({'DONEBIRD_HA_TOKEN' => nil}, *command, chdir: workspace,
+    Open3.popen2({'BIRDLINE_HA_TOKEN' => nil, 'DONEBIRD_HA_TOKEN' => nil}, *command, chdir: workspace,
                  err: File::NULL, pgroup: true) do |input, output, process|
       reader = Thread.new do
         Thread.current.report_on_exception = false
@@ -120,13 +120,17 @@ class ClaudeConversation
   end
 end
 
-module DonebirdConversation
+module BirdlineConversation
   module_function
 
+  def check?(transcript)
+    /\Acheck (?:bird ?line|donebird)\z/i.match?(transcript)
+  end
+
   def reply_to(transcript, conversation)
-    if transcript.casecmp?('check Donebird')
-      _, _, result = Open3.capture3('/usr/bin/ruby', '-c', File.expand_path('../donebird', __dir__))
-      return result.success? ? 'Donebird syntax check passed.' : 'Donebird syntax check failed.'
+    if check?(transcript)
+      _, _, result = Open3.capture3('/usr/bin/ruby', '-c', File.expand_path('../birdline', __dir__))
+      return result.success? ? 'Birdline syntax check passed.' : 'Birdline syntax check failed.'
     end
 
     conversation ? conversation.reply(transcript) : "I heard: #{transcript}"
