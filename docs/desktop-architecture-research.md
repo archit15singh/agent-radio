@@ -1,5 +1,7 @@
 # Echo-to-Mac Computer Use options
 
+**Current decision.** Agent Radio uses the supported native ChatGPT Computer Use handoff for both desktop and browser requests. The earlier App Server, Peekaboo, and Playwright work below is historical research. The current bridge opens a reviewable Codex draft, including a request to use an existing signed-in browser session. [Native route setup](../README.md#use-native-chatgpt-computer-use-from-assist)
+
 On December 14, 2026, we compared ways to send an Echo utterance to Codex, operate an app on the Mac mini, and speak the result. The Echo supplies the microphone, wake or action button, and speaker. Echo Dot Assist sends audio to Home Assistant. Codex and the desktop driver run on the Mac that owns the target app. [Echo Dot Assist](https://github.com/Gamer92000/echo-dot-assist)
 
 ## Top three
@@ -27,7 +29,7 @@ On December 14, 2026, we compared ways to send an Echo utterance to Codex, opera
 | Stock Alexa custom skill | Keeps stock Echo firmware and moves voice ingress to Alexa with public HTTPS or Lambda. Documentation review only. No service was created. [Alexa hosting](https://developer.amazon.com/en-US/docs/alexa/custom-skills/host-a-custom-skill-as-a-web-service.html) |
 | UI scripting to submit a desktop draft or private Computer Use helper calls | Excluded from the pilot. The native product keeps ChatGPT, terminals, and system permission prompts outside Computer Use control. [OpenAI Computer Use limits](https://learn.chatgpt.com/docs/computer-use#safety-guidance) |
 
-The initial virtual Echo run used a disposable checkout and a Calculator-only adapter. Both operations succeeded and the captured satellite reply contains 2.096 seconds of audio. The implementation now uses the bridge's opt-in Computer Use mode and a private local App Server. Herdr can observe the thread while Agent Radio owns voice submission. Physical Echo acceptance remains open.
+The initial virtual Echo run used a disposable checkout and a Calculator-only adapter. Both operations succeeded and the captured satellite reply contains 2.096 seconds of audio. That implementation used the bridge's opt-in Computer Use mode and a private local App Server. Herdr can observe the thread while Agent Radio owns voice submission. Physical Echo acceptance remains open.
 
 ## Multi-app verification
 
@@ -45,4 +47,4 @@ The virtual Echo replay transcribed all five target names. Its final run opened 
 
 ## Bridge verification
 
-The shipped bridge mode uses Peekaboo for Calculator, Resolve, and the local Brave click fixture. Its public LinkedIn check uses Playwright in signed-out Brave. The virtual Echo heard the LinkedIn request and spoke that Brave verified the public page. An independent authenticated HTTP run attached Herdr to that same Codex thread and confirmed that it displayed the tool result. The physical Mac was locked during these release checks. The bridge reported that state for Calculator, and its native-app action tests used fixture readbacks. The earlier unlocked native app observations are recorded above.
+The experimental bridge mode used Peekaboo for Calculator, Resolve, and the local Brave click fixture. Its public LinkedIn check used Playwright in signed-out Brave. The virtual Echo heard the LinkedIn request and spoke that Brave verified the public page. An independent authenticated HTTP run attached Herdr to that same Codex thread and confirmed that it displayed the tool result. The physical Mac was locked during these release checks. The bridge reported that state for Calculator, and its native-app action tests used fixture readbacks. The earlier unlocked native app observations are recorded above.

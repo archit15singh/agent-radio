@@ -6,6 +6,7 @@ require 'net/http'
 require 'open3'
 require 'securerandom'
 require 'timeout'
+require_relative '../lib/agent_radio_desktop'
 
 class AssistBridgeTest < Minitest::Test
   def setup
@@ -66,6 +67,15 @@ class AssistBridgeTest < Minitest::Test
     assert_match(/Computer Use handoff is disabled/, JSON.parse(response.body).fetch('reply'))
     assert_equal 'Agent Radio is in demo mode.',
                  JSON.parse(post('{"text":"Agent Radio status"}').body).fetch('reply')
+  end
+
+  def test_native_desktop_draft_preserves_the_signed_in_browser_request
+    request = 'In my signed-in Brave profile, open LinkedIn Jobs & use the term "Ruby + Swift".'
+    url = URI.parse(AgentRadioDesktop.draft_url(request))
+    assert_equal ['codex', 'threads', '/new'], [url.scheme, url.host, url.path]
+    assert_equal [
+      ['prompt', "Use ChatGPT Computer Use for this request. Reply briefly with what you verified.\n\n#{request}"]
+    ], URI.decode_www_form(url.query)
   end
 
   def test_rejects_invalid_or_oversized_input

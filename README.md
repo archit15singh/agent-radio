@@ -98,35 +98,19 @@ Run `./agent-radio-assist --agent codex` or `./agent-radio-assist --agent claude
 
 Agent tools are disabled by default. For a trusted **Codex** project, start the bridge with `--agent codex --codex-workspace /absolute/path/to/project` to permit background requests to run with Codex's workspace-write sandbox. This startup flag grants write access for spoken “Tell Agent Radio” requests. “Ask Agent Radio” stays read-only. Use the CLI's chosen provider for live agent requests and the local speech pipeline for audio.
 
-## Run scoped Computer Use from Assist
+## Use native ChatGPT Computer Use from Assist
 
-Agent Radio can submit a voice request to a local Codex App Server and speak the verified result. Peekaboo handles native Mac controls and a disposable Brave window. LinkedIn uses a separate, signed-out Brave browser driven by Playwright because the desktop accessibility tree was inconsistent on that site. [Architecture and test results](docs/desktop-architecture-research.md)
-
-Use a signed-in Codex CLI with Unix-socket App Server support, Peekaboo 4.9.12 or compatible, and Python 3.11 or newer with `aiohttp`. On the Mac, grant Peekaboo Screen Recording and Accessibility. Start the bridge with the same token you configured for Home Assistant.
+Start the bridge from your signed-in macOS desktop session:
 
 ```sh
-python3 -m venv .venv-desktop
-.venv-desktop/bin/python -m pip install 'aiohttp>=3.10,<4'
-export AGENT_RADIO_DESKTOP_PYTHON="$PWD/.venv-desktop/bin/python"
-./agent-radio-assist --agent codex --computer-use "$(command -v peekaboo)"
+./agent-radio-assist --agent codex --computer-use
 ```
 
-For the optional public LinkedIn check, install Node.js and `playwright-core` in a directory you choose. Set `AGENT_RADIO_DESKTOP_PLAYWRIGHT` to the absolute path of that installation's `node_modules/playwright-core` and have Brave installed in `/Applications`.
+Say **“Tell Agent Radio to use Computer Use to open LinkedIn in my signed-in browser.”** Agent Radio opens a draft in desktop Codex and Assist speaks a confirmation. Review the draft and press **Send**. ChatGPT handles the app permissions, uses the selected browser session if available, and shows its result in the desktop chat. The same handoff works for desktop apps such as DaVinci Resolve. [Computer Use setup](https://learn.chatgpt.com/docs/computer-use) · [Desktop draft links](https://learn.chatgpt.com/docs/app/commands#chats)
 
-| Finish “Tell Agent Radio to use Computer Use to…” with | Verified action |
-| --- | --- |
-| “open Calculator and read the display” | Open Calculator and read its numeric display. |
-| “open DaVinci Resolve” | Open Resolve and check that its Project Manager is visible. |
-| “check Brave” | Click a test button in a temporary Brave profile and confirm the resulting page state. |
-| “open public LinkedIn in Brave” | Read a public About LinkedIn heading in a signed-out browser. |
+The supported Echo handoff stops at the draft. For a voice conversation with native Computer Use and spoken results, use ChatGPT Voice on a paired iPhone or in the desktop app, where available. [ChatGPT Voice](https://learn.chatgpt.com/docs/features/voice)
 
-The first eligible task prints an `Agent Radio Codex console` command. Run it in Herdr to view the same thread and its tool events. Stop the bridge with Ctrl-C to close the local App Server. Use the bridge with a trusted microphone. It runs one request at a time and preauthorizes only the fixed action selected by the spoken request. A locked Mac blocks native window checks. The headless LinkedIn check can run while the screen is locked.
-
-## Open a Computer Use draft in desktop Codex
-
-Start the bridge with `./agent-radio-assist --agent codex --codex-desktop` from your signed-in macOS desktop session. Say **“Tell Agent Radio to use Computer Use to open Calculator and read the display.”** Agent Radio opens a new draft in the ChatGPT desktop app and Assist speaks a confirmation. Review the draft and press Send. Codex handles any app approval and macOS permission prompts. Read the result in the desktop chat.
-
-The switch is optional. Ordinary voice questions and background tasks keep using the selected CLI session. Remove `--codex-desktop` to disable opening drafts. [Computer Use setup](https://learn.chatgpt.com/docs/computer-use) · [Desktop chat links](https://learn.chatgpt.com/docs/app/commands#chats)
+The previous `--codex-desktop` flag is an alias. If you used `--computer-use /path/to/peekaboo`, remove the path. The bridge accepts that older form during migration and opens a native Codex draft.
 
 ## Send completion cues to a satellite
 

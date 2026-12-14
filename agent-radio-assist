@@ -5,7 +5,6 @@ require 'optparse'
 require 'digest'
 require 'securerandom'
 require 'tmpdir'
-require 'uri'
 require 'webrick'
 require_relative 'lib/agent_radio_config'
 require_relative 'lib/agent_radio_conversation'
@@ -15,12 +14,11 @@ class AssistEndpoint
   MAX_BYTES = 8_192
   COMPUTER_USE = /\Ause computer use to\s+(.+)\z/i
 
-  def initialize(token, conversation, agent, desktop: false, computer_use: nil)
+  def initialize(token, conversation, agent, desktop: false)
     @authorization = Digest::SHA256.digest("Bearer #{token}").bytes
     @conversation = conversation
     @agent = agent
     @desktop = desktop
-    @computer_use = computer_use
     @lock = Mutex.new
     @status = :idle
   end
@@ -61,12 +59,6 @@ class AssistEndpoint
 
     background = payload['background'] == true
     if background && (desktop_request = COMPUTER_USE.match(transcript))
-      if @computer_use
-        unless begin_turn('Codex')
-          return respond.call(409, reply: 'Agent Radio is already working. Ask Agent Radio for status.')
-        end
-        return respond.call(200, reply: finish_turn { @computer_use.reply(desktop_request[1]) })
-      end
       return respond.call(200, reply: desktop_reply(desktop_request[1]))
     end
     if background && !@conversation
@@ -93,37 +85,29 @@ class AssistEndpoint
 
   def stop
     @worker&.kill&.join
-    @computer_use&.stop
   end
 
   private
 
   def desktop_reply(request)
-    return 'Computer Use handoff is disabled. Start the bridge with Codex desktop enabled.' unless @desktop
+    return 'Computer Use handoff is disabled. Start the bridge with Computer Use enabled.' unless @desktop
 
-    prompt = "Use Computer Use for this request. Reply briefly with what you verified.\n\n#{request}"
-    url = "codex://threads/new?#{URI.encode_www_form(prompt: prompt)}"
-    if open_desktop_draft(url)
+    if AgentRadioDesktop.open_draft(request)
       'Draft opened in Codex. Review and send it on your Mac.'
     else
       'Agent Radio could not open Codex on your Mac.'
     end
   end
 
-  def open_desktop_draft(url)
-    system('/usr/bin/open', '-b', 'com.openai.codex', url, out: File::NULL, err: File::NULL)
-  end
-
   def agent_name
     @agent == 'claude' ? 'Claude Code' : 'Codex'
   end
 
-  def begin_turn(active_agent = agent_name)
+  def begin_turn
     @lock.synchronize do
       return false if @status == :working || @worker&.alive?
 
       @status = :working
-      @active_agent = active_agent
       true
     end
   end
@@ -139,12 +123,12 @@ class AssistEndpoint
 
   def status_reply
     @lock.synchronize do
-      return 'Agent Radio is in demo mode.' unless @conversation || @computer_use
+      return 'Agent Radio is in demo mode.' unless @conversation
 
       case @status
-      when :working then "#{@active_agent} is working."
-      when :completed then "#{@active_agent} finished. #{@last_reply}"[0, 600]
-      when :failed then "#{@active_agent} could not complete the last request."
+      when :working then "#{agent_name} is working."
+      when :completed then "#{agent_name} finished. #{@last_reply}"[0, 600]
+      when :failed then "#{agent_name} could not complete the last request."
       else "#{agent_name} is ready."
       end
     end
@@ -176,18 +160,15 @@ end
 
 options = { port: 8765 }
 parser = OptionParser.new do |flags|
-  flags.banner = 'Usage: agent-radio-assist [--agent codex|claude] [--computer-use PEEKABOO | --codex-desktop] [--port PORT]'
+  flags.banner = 'Usage: agent-radio-assist [--agent codex|claude] [--computer-use] [--port PORT]'
   flags.on('--codex', 'Use a dedicated Codex conversation.') { options[:agent] = 'codex' }
   flags.on('--agent NAME', %w[codex claude], 'Use a dedicated Codex or Claude Code conversation.') do |agent|
     options[:agent] = agent
   end
   flags.on('--port PORT', Integer, 'Loopback HTTP port. Default: 8765.') { |port| options[:port] = port }
-  flags.on('--codex-desktop', 'Open Computer Use requests as drafts in the Codex desktop app.') do
+  flags.on('--computer-use [LEGACY_PATH]', '--codex-desktop', 'Open a draft for native ChatGPT Computer Use.') do |path|
+    warn 'Computer Use now opens a draft in desktop Codex. Remove the driver path from your command.' if path
     options[:desktop] = true
-  end
-  flags.on('--computer-use PEEKABOO', 'Run scoped Mac checks via Codex App Server using this Peekaboo executable.') do |path|
-    options[:computer_use] = File.realpath(path)
-    abort 'Choose an executable Peekaboo CLI.' unless File.file?(options[:computer_use]) && File.executable?(options[:computer_use])
   end
   flags.on('--codex-workspace DIR', 'Allow background Codex requests to write in this workspace.') do |directory|
     options[:codex_workspace] = File.realpath(directory)
@@ -201,7 +182,6 @@ begin
   if options[:codex_workspace] && options[:agent] != 'codex'
     abort '--codex-workspace requires --agent codex.'
   end
-  abort 'Choose --computer-use or --codex-desktop.' if options[:desktop] && options[:computer_use]
 
   token = AgentRadioConfig.take_token.to_s
   unless /\A[A-Za-z0-9_-]{32,128}\z/.match?(token)
@@ -216,14 +196,7 @@ begin
                                            allow_workspace_writes: !!options[:codex_workspace])
                    when 'claude' then ClaudeConversation.new(workspace)
                    end
-    if options[:computer_use]
-      computer_use = AgentRadioDesktop.new(
-        options[:computer_use],
-        python: AgentRadioConfig.env('DESKTOP_PYTHON') || 'python3',
-        playwright: AgentRadioConfig.env('DESKTOP_PLAYWRIGHT').to_s
-      )
-    end
-    endpoint = AssistEndpoint.new(token, conversation, agent, desktop: options[:desktop], computer_use: computer_use)
+    endpoint = AssistEndpoint.new(token, conversation, agent, desktop: options[:desktop])
     server = WEBrick::HTTPServer.new(
       BindAddress: '127.0.0.1', Port: options[:port], AccessLog: [],
       Logger: WEBrick::Log.new($stderr, WEBrick::Log::ERROR), RequestTimeout: 10

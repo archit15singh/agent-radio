@@ -9,6 +9,7 @@ The lab uses real Home Assistant, open-ended Whisper recognition, and Piper spee
 | Assist audio | Whisper transcribed the spoken check, Piper returned playable audio, silence produced no request, and a stopped bridge produced a spoken error. The test uses voice activity detection to reject silence before transcription. |
 | Live Codex | Codex recalled “blue bicycle” on a follow-up, reported progress for a background request, and created the expected marker in an explicitly selected disposable workspace. |
 | Upstream virtual Echo | The daemon started and cancelled listening with a simulated button, then captured spoken replies after a button press and software wake event. A spoken follow-up returned the same Codex call sign through the satellite. |
+| Native Computer Use handoff | The virtual Echo transcribed a request to open LinkedIn in a signed-in browser. macOS accepted the Codex draft link and the satellite spoke the confirmation. Sending the draft and accessing the account remain a separate check in the desktop app. |
 | Desktop handoff | The virtual Echo transcribed the Calculator request, macOS accepted the Codex chat link, and the satellite captured the spoken handoff confirmation. Sending the desktop draft and reading Calculator remain a separate manual check. |
 | Completion | A real CLI turn produced one cue and forwarded the original payload. Replay, mute and quiet hours produced no extra playback. A fresh turn played after unmute. An unavailable satellite returned failure and suppressed replay. |
 | Claude Code | Session resume and API-error handling passed with a CLI fixture. A live run requires a signed-in Claude Code CLI. |
@@ -73,17 +74,7 @@ guest_binary="$(limactl shell agent-radio-e2e -- sh -c 'realpath "$HOME/agent-ra
 
 The optional Lima stage requires signed-in Codex for the real completion event. It tests button cancellation, button and software-wake speech runs, and captures satellite completion audio. After testing, stop the two speech services and run `limactl stop agent-radio-e2e`. The test itself stops Home Assistant, the bridge, the virtual satellite, and its SSH forwards.
 
-Add `--verify-desktop` to send the Calculator request through the virtual Echo's microphone and save the handoff confirmation in `echo-desktop.wav`. On the Mac, check the Calculator prompt in the new desktop Codex composer. Press Send and respond to any app or macOS permission prompts to test the GUI action separately. The harness checks the draft handoff reply. [Desktop chat links](https://learn.chatgpt.com/docs/app/commands#chats)
-
-To verify the App Server route instead, set the desktop Python and optional Playwright paths from the README and run:
-
-```sh
-"$lab/ha/bin/python" -B test/verify_voice.py "$lab/computer-use-results" \
-  --verify-computer-use "$(command -v peekaboo)" \
-  --lima agent-radio-e2e --hassmic "$guest_binary"
-```
-
-The default checks Calculator on an unlocked Mac. Use `--computer-use-case locked` to check its spoken refusal on a locked Mac, or `--computer-use-case linkedin` to verify the signed-out Brave route. Each run saves the captured result in `echo-desktop.wav`.
+Add `--verify-desktop` to speak a request for LinkedIn in your signed-in browser through the virtual Echo and save the draft handoff confirmation in `echo-desktop.wav`. The harness checks the speech path and macOS link delivery. To check the browser action, review and send the draft in desktop Codex, then respond to any app permission prompts. [Desktop chat links](https://learn.chatgpt.com/docs/app/commands#chats)
 
 ## Phone and Echo Dot acceptance
 
